@@ -24,6 +24,13 @@ app.use('/uploads/avatars', express.static(avatarsDir, {
 }));
 app.use('/api/admin', requireTrustedOrigin, admin);
 app.use('/api', requireTrustedOrigin, express.json(), account, ads, chat);
+
+app.get('/health', (_request, response) => {
+  response.status(200).json({
+    status: 'UP',
+    service: 'quicksell-server'
+  });
+});
 app.use((_request, _response, next) => next(httpError(404, 'Route not found.')));
 app.use(errorHandler);
 
