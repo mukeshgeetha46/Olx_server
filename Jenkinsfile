@@ -10,15 +10,14 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15'))
     }
 
-    environment {
-        IMAGE_NAME = 'ghcr.io/mukeshgeetha46/quicksell-server'
-        K8S_NAMESPACE = 'default'
-        DEPLOYMENT_NAME = 'quicksell-server'
-        CONTAINER_NAME = 'quicksell-server'
-        K8S_API = 'https://127.0.0.1:6443'
-        K8S_CA = '/etc/jenkins/k3s/server-ca.crt'
-        HEALTH_URL = 'https://30081-agq3wmlxjknaupwlvz7a3rzqk4.instabox.tech/health'
-    }
+ environment {
+    IMAGE_NAME = 'ghcr.io/mukeshgeetha46/quicksell-server'
+    K8S_NAMESPACE = 'default'
+    DEPLOYMENT_NAME = 'quicksell-server'
+    CONTAINER_NAME = 'quicksell-server'
+    KUBECONFIG = '/etc/jenkins/k3s/backend-kubeconfig.yaml'
+    HEALTH_URL = 'https://30081-agq3wmlxjknaupwlvz7a3rzqk4.instabox.tech/health'
+}
 
     stages {
 
@@ -87,95 +86,50 @@ pipeline {
             }
         }
 
-        stage('Test Kubernetes Access') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'k8s-backend-deploy-token',
-                        variable: 'K8S_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set +x
+       stage('Test Kubernetes Access') {
+    steps {
+        sh '''
+            kubectl get deployment "$DEPLOYMENT_NAME"
+            kubectl auth can-i patch deployment/"$DEPLOYMENT_NAME"
+            kubectl auth can-i create jobs
 
-                        curl --fail --silent --show-error \
-                            --cacert "$K8S_CA" \
-                            --header "Authorization: Bearer $K8S_TOKEN" \
-                            "$K8S_API/apis/apps/v1/namespaces/$K8S_NAMESPACE/deployments/$DEPLOYMENT_NAME" \
-                            -o /dev/null
-
-                        echo "Kubernetes authentication successful"
-                    '''
-                }
-            }
-        }
+            echo "Kubernetes authentication successful"
+        '''
+    }
+}
 
         stage('Database Migration') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'k8s-backend-deploy-token',
-                        variable: 'K8S_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set +x
+    steps {
+        sh '''
+            JOB_NAME=$(kubectl set image \
+                -f k8s/migration-job.yaml \
+                migration="$FULL_IMAGE" \
+                --local -o yaml | \
+                kubectl create -f - \
+                -o jsonpath='{.metadata.name}')
 
-                        export KUBECONFIG=$(mktemp)
-                        chmod 600 "$KUBECONFIG"
-                        trap 'rm -f "$KUBECONFIG"' EXIT
+            test -n "$JOB_NAME"
 
-                        cat > "$KUBECONFIG" <<EOF
-apiVersion: v1
-kind: Config
-clusters:
-- cluster:
-    certificate-authority: ${K8S_CA}
-    server: ${K8S_API}
-  name: k3s
-contexts:
-- context:
-    cluster: k3s
-    namespace: ${K8S_NAMESPACE}
-    user: jenkins-backend-deployer
-  name: jenkins
-current-context: jenkins
-users:
-- name: jenkins-backend-deployer
-  user:
-    token: ${K8S_TOKEN}
-EOF
+            echo "Migration Job: $JOB_NAME"
 
-                        JOB_NAME=$(kubectl set image \
-                            -f k8s/migration-job.yaml \
-                            migration="$FULL_IMAGE" \
-                            --local -o yaml | \
-                            kubectl create -f - \
-                            -o jsonpath='{.metadata.name}')
+            if ! kubectl wait \
+                --for=condition=complete \
+                job/"$JOB_NAME" \
+                --timeout=330s; then
 
-                        test -n "$JOB_NAME"
+                kubectl describe job "$JOB_NAME" || true
+                kubectl logs job/"$JOB_NAME" || true
 
-                        echo "Migration Job: $JOB_NAME"
+                echo "Database migration failed"
+                exit 1
+            fi
 
-                        if ! kubectl wait \
-                            --for=condition=complete \
-                            job/"$JOB_NAME" \
-                            --timeout=330s; then
+            kubectl logs job/"$JOB_NAME"
 
-                            kubectl describe job "$JOB_NAME" || true
-                            kubectl logs job/"$JOB_NAME" || true
-
-                            echo "Database migration failed"
-                            exit 1
-                        fi
-
-                        kubectl logs job/"$JOB_NAME"
-
-                        echo "Database migration successful"
-                    '''
-                }
-            }
-        }
+            echo "Database migration successful"
+        '''
+    }
+}
 
         stage('Deploy to Kubernetes') {
             steps {
