@@ -10,17 +10,18 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15'))
     }
 
- environment {
-    IMAGE_NAME = 'ghcr.io/mukeshgeetha46/quicksell-server'
-    K8S_NAMESPACE = 'default'
-    DEPLOYMENT_NAME = 'quicksell-server'
-    CONTAINER_NAME = 'quicksell-server'
-    KUBECONFIG = '/etc/jenkins/k3s/backend-kubeconfig.yaml'
-    HEALTH_URL = 'https://30081-agq3wmlxjknaupwlvz7a3rzqk4.instabox.tech/health'
-}
+    environment {
+        IMAGE_NAME = 'ghcr.io/mukeshgeetha46/quicksell-server'
+        K8S_NAMESPACE = 'default'
+        DEPLOYMENT_NAME = 'quicksell-server'
+        CONTAINER_NAME = 'quicksell-server'
+        KUBECONFIG = '/etc/jenkins/k3s/backend-kubeconfig.yaml'
+        HEALTH_URL = 'https://30081-agq3wmlxjknaupwlvz7a3rzqk4.instabox.tech/health'
+    }
 
     stages {
 
+        // Stage 1: Checkout source code
         stage('Checkout') {
             steps {
                 deleteDir()
@@ -40,26 +41,33 @@ pipeline {
             }
         }
 
-       stage('Code Validation') {
-    steps {
-        sh '''
-            docker run --rm \
-                -v "$PWD:/app:ro" \
-                -w /app \
-                node:22-bookworm-slim \
-                sh -ec 'find src -type f -name "*.js" -print0 | xargs -0 -r -n 1 node --check'
-        '''
-    }
-}
-
-        stage('Build Docker Image') {
+        // Stage 2: Validate JavaScript syntax
+        stage('Code Validation') {
             steps {
                 sh '''
-                    docker build --pull -t "$FULL_IMAGE" .
+                    docker run --rm \
+                        -v "$PWD:/app:ro" \
+                        -w /app \
+                        node:22-bookworm-slim \
+                        sh -ec 'find src -type f -name "*.js" -print0 | xargs -0 -r -n 1 node --check'
+
+                    echo "Code validation successful"
                 '''
             }
         }
 
+        // Stage 3: Build Docker image
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build --pull -t "$FULL_IMAGE" .
+
+                    echo "Docker image build successful"
+                '''
+            }
+        }
+
+        // Stage 4: Push Docker image to GHCR
         stage('Push to GHCR') {
             steps {
                 withCredentials([
@@ -81,106 +89,94 @@ pipeline {
                             --password-stdin
 
                         docker push "$FULL_IMAGE"
+
+                        echo "Docker image pushed successfully"
                     '''
                 }
             }
         }
 
-       stage('Test Kubernetes Access') {
-    steps {
-        sh '''
-            kubectl get deployment "$DEPLOYMENT_NAME"
-            kubectl auth can-i patch deployment/"$DEPLOYMENT_NAME"
-            kubectl auth can-i create jobs
+        // Stage 5: Verify Kubernetes authentication
+        stage('Test Kubernetes Access') {
+            steps {
+                sh '''
+                    kubectl get deployment "$DEPLOYMENT_NAME" \
+                        -n "$K8S_NAMESPACE"
 
-            echo "Kubernetes authentication successful"
-        '''
-    }
-}
+                    kubectl auth can-i patch \
+                        deployment/"$DEPLOYMENT_NAME" \
+                        -n "$K8S_NAMESPACE"
 
+                    kubectl auth can-i create jobs \
+                        -n "$K8S_NAMESPACE"
+
+                    echo "Kubernetes authentication successful"
+                '''
+            }
+        }
+
+        // Stage 6: Execute database migrations
         stage('Database Migration') {
-    steps {
-        sh '''
-            JOB_NAME=$(kubectl set image \
-                -f k8s/migration-job.yaml \
-                migration="$FULL_IMAGE" \
-                --local -o yaml | \
-                kubectl create -f - \
-                -o jsonpath='{.metadata.name}')
+            steps {
+                sh '''
+                    JOB_NAME=$(kubectl set image \
+                        -f k8s/migration-job.yaml \
+                        migration="$FULL_IMAGE" \
+                        --local -o yaml | \
+                        kubectl create -f - \
+                        -n "$K8S_NAMESPACE" \
+                        -o jsonpath='{.metadata.name}')
 
-            test -n "$JOB_NAME"
+                    test -n "$JOB_NAME"
 
-            echo "Migration Job: $JOB_NAME"
+                    echo "Migration Job: $JOB_NAME"
 
-            if ! kubectl wait \
-                --for=condition=complete \
-                job/"$JOB_NAME" \
-                --timeout=330s; then
+                    if ! kubectl wait \
+                        --for=condition=complete \
+                        job/"$JOB_NAME" \
+                        -n "$K8S_NAMESPACE" \
+                        --timeout=330s; then
 
-                kubectl describe job "$JOB_NAME" || true
-                kubectl logs job/"$JOB_NAME" || true
+                        kubectl describe job "$JOB_NAME" \
+                            -n "$K8S_NAMESPACE" || true
 
-                echo "Database migration failed"
-                exit 1
-            fi
+                        kubectl logs job/"$JOB_NAME" \
+                            -n "$K8S_NAMESPACE" || true
 
-            kubectl logs job/"$JOB_NAME"
+                        echo "Database migration failed"
+                        exit 1
+                    fi
 
-            echo "Database migration successful"
-        '''
-    }
-}
+                    kubectl logs job/"$JOB_NAME" \
+                        -n "$K8S_NAMESPACE"
 
+                    echo "Database migration successful"
+                '''
+            }
+        }
+
+        // Stage 7: Deploy backend to Kubernetes
         stage('Deploy to Kubernetes') {
             steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'k8s-backend-deploy-token',
-                        variable: 'K8S_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set +x
+                sh '''
+                    echo "Deploying $FULL_IMAGE"
 
-                        export KUBECONFIG=$(mktemp)
-                        chmod 600 "$KUBECONFIG"
-                        trap 'rm -f "$KUBECONFIG"' EXIT
+                    kubectl set image \
+                        deployment/"$DEPLOYMENT_NAME" \
+                        "$CONTAINER_NAME=$FULL_IMAGE" \
+                        -n "$K8S_NAMESPACE"
 
-                        cat > "$KUBECONFIG" <<EOF
-apiVersion: v1
-kind: Config
-clusters:
-- cluster:
-    certificate-authority: ${K8S_CA}
-    server: ${K8S_API}
-  name: k3s
-contexts:
-- context:
-    cluster: k3s
-    namespace: ${K8S_NAMESPACE}
-    user: jenkins-backend-deployer
-  name: jenkins
-current-context: jenkins
-users:
-- name: jenkins-backend-deployer
-  user:
-    token: ${K8S_TOKEN}
-EOF
+                    kubectl rollout status \
+                        deployment/"$DEPLOYMENT_NAME" \
+                        -n "$K8S_NAMESPACE" \
+                        --timeout=180s
 
-                        echo "Deploying $FULL_IMAGE"
-
-                        kubectl set image \
-                            deployment/"$DEPLOYMENT_NAME" \
-                            "$CONTAINER_NAME=$FULL_IMAGE"
-
-                        kubectl rollout status \
-                            deployment/"$DEPLOYMENT_NAME" \
-                            --timeout=180s
-                    '''
-                }
+                    echo "Kubernetes deployment successful"
+                '''
             }
         }
 
+        // Stage 8: Verify backend health
         stage('Health Check') {
             steps {
                 sh '''
@@ -199,6 +195,7 @@ EOF
     }
 
     post {
+
         success {
             echo "Backend CI/CD pipeline completed successfully"
             echo "Deployed image: ${env.FULL_IMAGE}"
