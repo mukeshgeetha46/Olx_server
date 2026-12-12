@@ -41,17 +41,17 @@ pipeline {
             }
         }
 
-        stage('Code Validation') {
-            steps {
-                sh '''
-                    docker run --rm \
-                        -v "$PWD:/app:ro" \
-                        -w /app \
-                        node:22-bookworm-slim \
-                        sh -c 'find src -type f -name "*.js" -exec node --check {} \\;'
-                '''
-            }
-        }
+       stage('Code Validation') {
+    steps {
+        sh '''
+            docker run --rm \
+                -v "$PWD:/app:ro" \
+                -w /app \
+                node:22-bookworm-slim \
+                sh -ec 'find src -type f -name "*.js" -print0 | xargs -0 -r -n 1 node --check'
+        '''
+    }
+}
 
         stage('Build Docker Image') {
             steps {
@@ -263,3 +263,4 @@ EOF
         }
     }
 }
+

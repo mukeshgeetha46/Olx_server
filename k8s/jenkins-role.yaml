@@ -15,7 +15,7 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     resourceNames: ["quicksell-server"]
-    verbs: ["get", "watch", "patch"]
+    verbs: ["get", "list", "watch", "patch"]
 
   - apiGroups: ["batch"]
     resources: ["jobs"]
