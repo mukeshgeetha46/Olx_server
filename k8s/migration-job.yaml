@@ -1,0 +1,64 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: quicksell-migration-
+  namespace: default
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+
+  template:
+    metadata:
+      labels:
+        app: quicksell-migration
+
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+
+      imagePullSecrets:
+        - name: ghcr-secret
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+
+      containers:
+        - name: migration
+          image: ghcr.io/mukeshgeetha46/quicksell-server:v2
+          imagePullPolicy: Always
+
+          command:
+            - npm
+            - run
+            - db:migrate
+
+          envFrom:
+            - secretRef:
+                name: quicksell-migration-secret
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+
+          volumeMounts:
+            - name: mysql-ca
+              mountPath: /app/certs
+              readOnly: true
+
+      volumes:
+        - name: mysql-ca
+          configMap:
+            name: quicksell-mysql-ca
