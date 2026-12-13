@@ -15,6 +15,7 @@ const adFields = {
 };
 
 export const createAdBody = z.strictObject(adFields);
+export const markSoldBody = z.strictObject({ buyerId: entityId.nullable().optional() });
 
 export const reportBody = z.strictObject({
   reason: z.string().trim().min(1, 'Enter a reason for your report.').max(500, 'Keep the reason to 500 characters or fewer.'),

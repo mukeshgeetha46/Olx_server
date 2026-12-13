@@ -49,6 +49,15 @@ export const AdImage = db.define('AdImage', {
   position: { type: DataTypes.TINYINT.UNSIGNED, allowNull: false },
 }, { tableName: 'ad_images' });
 
+export const AdSale = db.define('AdSale', {
+  id: id(),
+  adId: foreignId(true),
+  buyerId: foreignId(true),
+  adTitle: { type: DataTypes.STRING(150), allowNull: false },
+  listedPrice: { type: DataTypes.DECIMAL(12, 2).UNSIGNED, allowNull: false },
+  location: { type: DataTypes.STRING(150), allowNull: false },
+}, { tableName: 'ad_sales' });
+
 export const Favorite = db.define('Favorite', {
   id: id(),
   userId: foreignId(),
@@ -87,6 +96,8 @@ Ad.belongsTo(Category, { as: 'category', foreignKey: 'categoryId', onDelete: 'RE
 Ad.belongsTo(User, { as: 'seller', foreignKey: 'sellerId', onDelete: 'RESTRICT' });
 Ad.hasMany(AdImage, { as: 'images', foreignKey: 'adId', onDelete: 'CASCADE' });
 AdImage.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'CASCADE' });
+AdSale.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'SET NULL' });
+AdSale.belongsTo(User, { as: 'buyer', foreignKey: 'buyerId', onDelete: 'CASCADE' });
 Favorite.belongsTo(User, { as: 'user', foreignKey: 'userId', onDelete: 'CASCADE' });
 Favorite.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'CASCADE' });
 Conversation.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'CASCADE' });

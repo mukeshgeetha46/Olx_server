@@ -1,6 +1,6 @@
 import { Op, col, fn, literal, where as sqlWhere } from 'sequelize';
 import { db } from '../config/database.js';
-import { Ad, AdImage, Category, User } from '../models/index.js';
+import { Ad, AdImage, AdSale, Category, Conversation, User } from '../models/index.js';
 import { adCardFields, adData, categoryInclude, imageInclude } from '../utils/adData.js';
 import { httpError, respond } from '../utils/http.js';
 import { adImagesDir, discardImage, saveImage } from '../utils/images.js';
@@ -71,7 +71,11 @@ async function canView(ad, cookieHeader) {
   const id = readSession(cookieHeader);
   if (!id) return false;
   const viewer = await User.findByPk(id, { attributes: ['id', 'role', 'isBlocked'] });
-  return Boolean(viewer && !viewer.isBlocked && (viewer.id === ad.sellerId || viewer.role === 'admin'));
+  if (!viewer || viewer.isBlocked) return false;
+  if (viewer.id === ad.sellerId || viewer.role === 'admin') return true;
+  return ad.status === 'sold' && Boolean(await AdSale.findOne({
+    where: { adId: ad.id, buyerId: viewer.id }, attributes: ['id'],
+  }));
 }
 
 export async function getAd(request, response) {
@@ -98,7 +102,7 @@ async function requireCategory(id, transaction) {
 }
 
 async function ownedAd(id, userId, transaction) {
-  const ad = await Ad.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+  const ad = await Ad.findByPk(id, transaction ? { transaction, lock: transaction.LOCK.UPDATE } : undefined);
   if (!ad) throw httpError(404, 'Ad not found.');
   if (ad.sellerId !== userId) throw httpError(403, 'You can only change your own ads.');
   return ad;
@@ -175,12 +179,58 @@ export async function deleteAd(request, response) {
   return respond(response, null, 'Ad deleted.');
 }
 
+function interestedConversations(adId, buyerId, transaction) {
+  return Conversation.findAll({
+    attributes: ['id'],
+    where: {
+      adId,
+      ...(buyerId === undefined ? {} : { buyerId }),
+      [Op.and]: literal(`EXISTS (
+        SELECT 1 FROM messages AS inquiry
+        WHERE inquiry.conversation_id = Conversation.id AND inquiry.sender_id = Conversation.buyer_id
+      )`),
+    },
+    include: [{ association: 'buyer', attributes: ['id', 'name'], where: { isBlocked: false } }],
+    order: [['updatedAt', 'DESC'], ['id', 'DESC']],
+    transaction,
+  });
+}
+
+export async function listInterestedBuyers(request, response) {
+  const id = entityId.parse(request.params.id);
+  const ad = await ownedAd(id, request.user.id);
+  if (ad.status !== 'active') throw httpError(409, 'Only an active ad can be marked as sold.');
+  const conversations = await interestedConversations(id);
+  return respond(response.set('Cache-Control', 'private, no-store'), conversations.map(({ buyer }) => buyer));
+}
+
+export async function listPurchases(request, response) {
+  const sales = await AdSale.findAll({
+    where: { buyerId: request.user.id },
+    attributes: ['id', 'adId', 'adTitle', 'listedPrice', 'location', 'createdAt'],
+    order: [['createdAt', 'DESC'], ['id', 'DESC']],
+  });
+  return respond(response.set('Cache-Control', 'private, no-store'), sales);
+}
+
 export async function markAdSold(request, response) {
   const id = entityId.parse(request.params.id);
+  const { buyerId } = request.input;
   await db.transaction(async (transaction) => {
     const ad = await ownedAd(id, request.user.id, transaction);
-    if (ad.status === 'sold') return;
+    if (ad.status === 'sold') {
+      if (buyerId === undefined) return;
+      const sale = await AdSale.findOne({ where: { adId: id }, attributes: ['buyerId'], transaction });
+      if ((sale?.buyerId ?? null) !== buyerId) throw httpError(409, 'This ad has already been marked as sold.');
+      return;
+    }
     if (ad.status !== 'active') throw httpError(409, 'Only an active ad can be marked as sold.');
+    if (buyerId != null && (buyerId === ad.sellerId || !(await interestedConversations(id, buyerId, transaction)).length)) {
+      throw httpError(400, 'Choose a buyer who sent a message about this ad.');
+    }
+    await AdSale.create({
+      adId: id, buyerId: buyerId ?? null, adTitle: ad.title, listedPrice: ad.price, location: ad.location,
+    }, { transaction });
     await ad.update({ status: 'sold' }, { transaction });
   });
   return respond(response, { id, status: 'sold' }, 'Ad marked as sold.');
