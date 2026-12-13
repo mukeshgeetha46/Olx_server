@@ -18,6 +18,11 @@ export function adData(ad, detail = false) {
     ...data,
     description,
     rejectionReason: status === 'rejected' ? rejectionReason : null,
-    seller: { id: seller.id, name: seller.name, avatarUrl: seller.avatar ? `/uploads/avatars/${encodeURIComponent(seller.avatar)}` : null },
+    seller: {
+      id: seller.id,
+      name: seller.name,
+      avatarUrl: seller.avatar ? `/uploads/avatars/${encodeURIComponent(seller.avatar)}` : null,
+      memberSince: seller.createdAt ? new Date(seller.createdAt).getUTCFullYear() : null,
+    },
   };
 }

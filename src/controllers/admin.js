@@ -10,13 +10,31 @@ import { adStatuses, adminAdsQuery, adminUsersQuery } from '../validators/admin.
 const newest = [['createdAt', 'DESC'], ['id', 'DESC']];
 
 export async function dashboard(_request, response) {
-  const [totalUsers, groups, pendingReports] = await Promise.all([
-    User.count(), Ad.count({ group: ['status'] }), Report.count({ where: { status: 'pending' } }),
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const categoryCount = fn('COUNT', col('Ad.id'));
+  const [totalUsers, newUsers, groups, pendingReports, categories] = await Promise.all([
+    User.count(),
+    User.count({ where: { createdAt: { [Op.gte]: weekAgo } } }),
+    Ad.count({ group: ['status'] }),
+    Report.count({ where: { status: 'pending' } }),
+    Ad.findAll({
+      attributes: ['categoryId', [categoryCount, 'count']],
+      where: { status: 'active' },
+      include: [{ association: 'category', attributes: ['name'], required: true }],
+      group: ['Ad.category_id', 'category.id', 'category.name'],
+      order: [[categoryCount, 'DESC'], [col('category.name'), 'ASC'], ['categoryId', 'ASC']],
+      limit: 5,
+      raw: true,
+      nest: true,
+    }),
   ]);
   const adsByStatus = Object.fromEntries(adStatuses.map((status) => [status, 0]));
   for (const { status, count } of groups) adsByStatus[status] = Number(count);
   const totalAds = Object.values(adsByStatus).reduce((total, count) => total + count, 0);
-  return respond(response, { totalUsers, totalAds, adsByStatus, pendingReports });
+  const activeAdsByCategory = categories.map(({ categoryId, category, count }) => ({
+    id: categoryId, name: category.name, count: Number(count),
+  }));
+  return respond(response, { totalUsers, newUsers, totalAds, adsByStatus, pendingReports, activeAdsByCategory });
 }
 
 export async function listAdminAds(request, response) {
@@ -58,10 +76,13 @@ export async function listUsers(request, response) {
   const matches = q && ['User.name', 'User.email'].map((field) => sqlWhere(fn('LOCATE', q, col(field)), { [Op.gt]: 0 }));
   const users = await User.findAll({
     where: matches ? { [Op.or]: matches } : undefined,
-    attributes: ['id', 'name', 'email', 'role', 'isBlocked'],
+    attributes: ['id', 'name', 'email', 'role', 'isBlocked', 'avatar'],
     order: newest,
   });
-  return respond(response, users);
+  return respond(response, users.map((user) => {
+    const { avatar, ...account } = user.get({ plain: true });
+    return { ...account, avatarUrl: avatar ? `/uploads/avatars/${encodeURIComponent(avatar)}` : null };
+  }));
 }
 
 export async function setUserBlocked(request, response) {

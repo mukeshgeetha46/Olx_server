@@ -18,11 +18,11 @@ function profile(user) {
 }
 
 export async function register(request, response) {
-  const { name, email, password } = request.input;
+  const { name, email, password, phone } = request.input;
   const passwordHash = await bcrypt.hash(password, 12);
   let user;
   try {
-    user = await User.create({ name, email, passwordHash });
+    user = await User.create({ name, email, passwordHash, phone });
   } catch (error) {
     if (error instanceof UniqueConstraintError) throw httpError(409, 'An account already uses this email.');
     throw error;

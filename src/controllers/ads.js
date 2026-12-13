@@ -14,7 +14,7 @@ const sorts = {
   'price-asc': [['price', 'ASC'], ['id', 'DESC']],
   'price-desc': [['price', 'DESC'], ['id', 'DESC']],
 };
-const sellerInclude = { association: 'seller', attributes: ['id', 'name', 'avatar'] };
+const sellerInclude = { association: 'seller', attributes: ['id', 'name', 'avatar', 'createdAt'] };
 
 export async function listAds(request, response) {
   const { q, categoryId, minPrice, maxPrice, location, sort, page } = adQuery.parse(request.query);

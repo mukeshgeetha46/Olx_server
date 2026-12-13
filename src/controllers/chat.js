@@ -7,7 +7,7 @@ import { historyQuery } from '../validators/chat.js';
 
 const accountFields = ['id', 'name'];
 const conversationIncludes = [
-  { association: 'ad', attributes: ['id', 'title', 'sellerId', 'status'], required: true,
+  { association: 'ad', attributes: ['id', 'title', 'price', 'sellerId', 'status'], required: true,
     include: [{ association: 'seller', attributes: accountFields }] },
   { association: 'buyer', attributes: accountFields },
 ];
@@ -17,7 +17,7 @@ function overview(conversation, userId) {
   const peer = buyerId === userId ? ad.seller : buyer;
   return {
     id,
-    ad: { id: ad.id, title: ad.title, status: ad.status },
+    ad: { id: ad.id, title: ad.title, price: String(ad.price), status: ad.status },
     peer: { id: peer.id, name: peer.name },
     updatedAt,
   };
