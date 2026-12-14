@@ -14,7 +14,10 @@ const adFields = {
   location: z.string().trim().min(1, 'Enter a location.').max(150),
 };
 
-export const createAdBody = z.strictObject(adFields);
+export const createAdBody = z.strictObject({
+  ...adFields,
+  locationToken: z.string().max(2048).optional(),
+});
 export const markSoldBody = z.strictObject({ buyerId: entityId.nullable().optional() });
 
 export const reportBody = z.strictObject({

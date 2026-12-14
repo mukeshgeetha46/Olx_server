@@ -7,6 +7,7 @@ import { adImagesDir, discardImage, saveImage } from '../utils/images.js';
 import { deleteAdRecord, discardAdImages } from '../utils/removeAd.js';
 import { readSession } from '../utils/session.js';
 import { adQuery, entityId } from '../validators/ads.js';
+import { locateSavedPlace, verifyLocation } from './locations.js';
 
 const pageSize = 20;
 const sorts = {
@@ -84,6 +85,17 @@ export async function getAd(request, response) {
   return respond(response.set('Cache-Control', 'private, no-store'), adData(ad, true));
 }
 
+export async function getAdMapLocation(request, response) {
+  const ad = await Ad.findByPk(entityId.parse(request.params.id), {
+    attributes: ['id', 'status', 'sellerId', 'location', 'locationLatitude', 'locationLongitude'],
+  });
+  if (!ad || !(await canView(ad, request.headers.cookie))) throw httpError(404, 'Ad not found.');
+  const point = ad.locationLatitude != null && ad.locationLongitude != null
+    ? { latitude: Number(ad.locationLatitude), longitude: Number(ad.locationLongitude) }
+    : await locateSavedPlace(ad.location);
+  return respond(response.set('Cache-Control', 'private, no-store'), point);
+}
+
 export async function getAdImage(request, response, next) {
   const image = await AdImage.findByPk(entityId.parse(request.params.id), {
     include: [{ association: 'ad', attributes: ['id', 'status', 'sellerId'] }],
@@ -117,12 +129,14 @@ async function appendImages(adId, files, start, saved, transaction) {
 }
 
 export async function createAd(request, response) {
+  const { locationToken, ...fields } = request.input;
+  const point = verifyLocation(fields.location, locationToken, request.user.id);
   const saved = [];
   let ad;
   try {
     ad = await db.transaction(async (transaction) => {
-      await requireCategory(request.input.categoryId, transaction);
-      const created = await Ad.create({ ...request.input, sellerId: request.user.id }, { transaction });
+      await requireCategory(fields.categoryId, transaction);
+      const created = await Ad.create({ ...fields, ...point, sellerId: request.user.id }, { transaction });
       await appendImages(created.id, request.files ?? [], 0, saved, transaction);
       return created;
     });
@@ -135,7 +149,7 @@ export async function createAd(request, response) {
 
 export async function updateAd(request, response) {
   const id = entityId.parse(request.params.id);
-  const { keepImageIds, ...fields } = request.input;
+  const { keepImageIds, locationToken, ...fields } = request.input;
   const files = request.files ?? [];
   if (!Object.keys(fields).length && keepImageIds === undefined && !files.length) throw httpError(400, 'Provide an ad update.');
 
@@ -145,6 +159,8 @@ export async function updateAd(request, response) {
   try {
     updated = await db.transaction(async (transaction) => {
       const ad = await ownedAd(id, request.user.id, transaction);
+      const point = fields.location !== undefined && (locationToken || fields.location !== ad.location)
+        ? verifyLocation(fields.location, locationToken, request.user.id) : {};
       if (fields.categoryId !== undefined) await requireCategory(fields.categoryId, transaction);
       const existing = await AdImage.findAll({ where: { adId: id }, order: imageInclude.order, transaction });
       const kept = keepImageIds === undefined ? existing : existing.filter((image) => keepImageIds.includes(image.id));
@@ -159,7 +175,7 @@ export async function updateAd(request, response) {
       for (const [position, image] of kept.entries()) await image.update({ position }, { transaction });
       await appendImages(id, files, kept.length, saved, transaction);
       const status = ad.status === 'sold' ? 'sold' : 'pending';
-      return ad.update({ ...fields, status, rejectionReason: null }, { transaction });
+      return ad.update({ ...fields, ...point, status, rejectionReason: null }, { transaction });
     });
   } catch (error) {
     await Promise.all(saved.map((filename) => discardImage(adImagesDir, filename)));

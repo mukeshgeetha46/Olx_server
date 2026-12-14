@@ -17,6 +17,8 @@ export function adData(ad, detail = false) {
   return {
     ...data,
     description,
+    locationPoint: ad.locationLatitude != null && ad.locationLongitude != null
+      ? { latitude: Number(ad.locationLatitude), longitude: Number(ad.locationLongitude) } : null,
     rejectionReason: status === 'rejected' ? rejectionReason : null,
     seller: {
       id: seller.id,

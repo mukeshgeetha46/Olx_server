@@ -33,6 +33,8 @@ export const Ad = db.define('Ad', {
   price: { type: DataTypes.DECIMAL(12, 2).UNSIGNED, allowNull: false },
   categoryId: foreignId(),
   location: { type: DataTypes.STRING(150), allowNull: false },
+  locationLatitude: DataTypes.DECIMAL(6, 3),
+  locationLongitude: DataTypes.DECIMAL(6, 3),
   status: {
     type: DataTypes.ENUM('pending', 'active', 'sold', 'rejected'),
     allowNull: false,
