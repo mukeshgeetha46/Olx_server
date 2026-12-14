@@ -18,6 +18,8 @@ export const User = db.define('User', {
   avatar: DataTypes.STRING(255),
   role: { type: DataTypes.ENUM('user', 'admin'), allowNull: false, defaultValue: 'user' },
   isBlocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  sessionVersion: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
+  chatNotifications: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, { tableName: 'users', defaultScope: { attributes: { exclude: ['passwordHash'] } } });
 
 export const Category = db.define('Category', {
@@ -70,6 +72,8 @@ export const Conversation = db.define('Conversation', {
   id: id(),
   adId: foreignId(),
   buyerId: foreignId(),
+  buyerReadMessageId: DataTypes.INTEGER.UNSIGNED,
+  sellerReadMessageId: DataTypes.INTEGER.UNSIGNED,
 }, { tableName: 'conversations' });
 
 export const Message = db.define('Message', {

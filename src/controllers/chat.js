@@ -1,7 +1,8 @@
-import { Op, col, where as sqlWhere } from 'sequelize';
+import { Op, QueryTypes, col, where as sqlWhere } from 'sequelize';
 import { db } from '../config/database.js';
 import { Ad, Conversation, Message, User } from '../models/index.js';
 import { httpError, respond } from '../utils/http.js';
+import { sessionMatches } from '../utils/session.js';
 import { entityId } from '../validators/ads.js';
 import { historyQuery } from '../validators/chat.js';
 
@@ -35,6 +36,49 @@ export async function listConversations(request, response) {
     order: [['updatedAt', 'DESC'], ['id', 'DESC']],
   });
   return respond(response.set('Cache-Control', 'private, no-store'), conversations.map((conversation) => overview(conversation, id)));
+}
+
+export async function listUnreadMessages(request, response) {
+  const rows = await db.query(`
+    SELECT message.id, message.conversation_id AS conversationId, sender.name AS senderName,
+           ad.title AS adTitle, LEFT(message.body, 160) AS preview, COUNT(*) OVER () AS unreadCount
+    FROM messages AS message
+    INNER JOIN conversations AS conversation ON conversation.id = message.conversation_id
+    INNER JOIN ads AS ad ON ad.id = conversation.ad_id
+    INNER JOIN users AS sender ON sender.id = message.sender_id
+    WHERE message.sender_id <> $userId
+      AND (
+        (conversation.buyer_id = $userId AND message.id > COALESCE(conversation.buyer_read_message_id, 0))
+        OR (ad.seller_id = $userId AND message.id > COALESCE(conversation.seller_read_message_id, 0))
+      )
+    ORDER BY message.id DESC
+    LIMIT 20
+  `, { bind: { userId: request.user.id }, type: QueryTypes.SELECT });
+  return respond(response.set('Cache-Control', 'private, no-store'), {
+    count: Number(rows[0]?.unreadCount ?? 0),
+    messages: rows.map(({ unreadCount, ...message }) => message),
+  });
+}
+
+export async function markConversationRead(request, response) {
+  const conversationId = entityId.parse(request.params.id);
+  const { messageId } = request.input;
+  const userId = request.user.id;
+  const conversation = await Conversation.findByPk(conversationId, {
+    attributes: ['id', 'buyerId'], include: [{ association: 'ad', attributes: ['sellerId'], required: true }],
+  });
+  if (!conversation || (conversation.buyerId !== userId && conversation.ad.sellerId !== userId)) {
+    throw httpError(404, 'Conversation not found.');
+  }
+  const message = await Message.findOne({ where: { id: messageId, conversationId }, attributes: ['id'] });
+  if (!message) throw httpError(404, 'Message not found.');
+
+  const field = conversation.buyerId === userId ? 'buyerReadMessageId' : 'sellerReadMessageId';
+  await Conversation.update({ [field]: messageId }, {
+    where: { id: conversationId, [field]: { [Op.or]: [null, { [Op.lt]: messageId }] } },
+    silent: true,
+  });
+  return respond(response, null);
 }
 
 export async function startConversation(request, response) {
@@ -71,7 +115,8 @@ export async function listMessages(request, response) {
   });
 }
 
-export async function storeMessage(userId, { conversationId, body }) {
+export async function storeMessage(session, { conversationId, body }) {
+  const userId = session.id;
   const reference = await Conversation.findByPk(conversationId, { attributes: ['adId'] });
   if (!reference) throw httpError(404, 'Conversation not found.');
 
@@ -84,13 +129,13 @@ export async function storeMessage(userId, { conversationId, body }) {
     }
 
     const recipients = await User.findAll({
-      where: { id: [conversation.buyerId, ad.sellerId], isBlocked: false }, attributes: ['id'], transaction,
+      where: { id: [conversation.buyerId, ad.sellerId], isBlocked: false }, attributes: ['id', 'sessionVersion'], transaction,
     });
-    if (!recipients.some(({ id }) => id === userId)) throw httpError(403, 'This account is blocked.');
+    if (!recipients.some((user) => sessionMatches(session, user))) throw httpError(403, 'Please sign in again to chat.');
 
     const message = await Message.create({ conversationId, senderId: userId, body }, { transaction });
     conversation.changed('updatedAt', true);
     await conversation.save({ fields: ['updatedAt'], transaction });
-    return { message: messageData(message), recipientIds: recipients.map(({ id }) => id) };
+    return { message: messageData(message), recipients };
   });
 }

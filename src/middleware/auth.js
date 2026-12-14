@@ -1,7 +1,7 @@
 import { clientOrigin } from '../config/auth.js';
 import { User } from '../models/index.js';
 import { httpError } from '../utils/http.js';
-import { clearSession, readSession } from '../utils/session.js';
+import { clearSession, readSession, sessionMatches } from '../utils/session.js';
 
 export function requireTrustedOrigin(request, _response, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return next();
@@ -10,9 +10,9 @@ export function requireTrustedOrigin(request, _response, next) {
 }
 
 export async function requireUser(request, response, next) {
-  const id = readSession(request.headers.cookie);
-  const user = id ? await User.findByPk(id) : null;
-  if (!user || user.isBlocked) {
+  const session = readSession(request.headers.cookie);
+  const user = session ? await User.findByPk(session.id) : null;
+  if (!sessionMatches(session, user) || user.isBlocked) {
     clearSession(response);
     return next(user?.isBlocked ? httpError(403, 'This account is blocked.') : httpError(401, 'Please sign in.'));
   }

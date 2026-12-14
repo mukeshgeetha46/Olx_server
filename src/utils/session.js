@@ -10,8 +10,8 @@ const cookieOptions = {
   path: '/',
 };
 
-export function setSession(response, userId) {
-  const token = jwt.sign({}, jwtSecret, {
+export function setSession(response, userId, version = 0) {
+  const token = jwt.sign({ version }, jwtSecret, {
     subject: String(userId),
     algorithm: 'HS256',
     issuer: 'quicksell',
@@ -30,13 +30,18 @@ export function readSession(cookieHeader = '') {
   if (!cookie) return null;
 
   try {
-    const { sub } = jwt.verify(cookie.slice(prefix.length), jwtSecret, {
+    const { sub, version = 0 } = jwt.verify(cookie.slice(prefix.length), jwtSecret, {
       algorithms: ['HS256'],
       issuer: 'quicksell',
     });
     const id = Number(sub);
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    return Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(version) && version >= 0
+      ? { id, version } : null;
   } catch {
     return null;
   }
+}
+
+export function sessionMatches(session, user) {
+  return Boolean(session && user && session.id === user.id && session.version === user.sessionVersion);
 }

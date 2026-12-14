@@ -5,7 +5,7 @@ import { adCardFields, adData, categoryInclude, imageInclude } from '../utils/ad
 import { httpError, respond } from '../utils/http.js';
 import { adImagesDir, discardImage, saveImage } from '../utils/images.js';
 import { deleteAdRecord, discardAdImages } from '../utils/removeAd.js';
-import { readSession } from '../utils/session.js';
+import { readSession, sessionMatches } from '../utils/session.js';
 import { adQuery, entityId } from '../validators/ads.js';
 import { locateSavedPlace, verifyLocation } from './locations.js';
 
@@ -69,10 +69,10 @@ export async function listMyAds(request, response) {
 
 async function canView(ad, cookieHeader) {
   if (ad.status === 'active') return true;
-  const id = readSession(cookieHeader);
-  if (!id) return false;
-  const viewer = await User.findByPk(id, { attributes: ['id', 'role', 'isBlocked'] });
-  if (!viewer || viewer.isBlocked) return false;
+  const session = readSession(cookieHeader);
+  if (!session) return false;
+  const viewer = await User.findByPk(session.id, { attributes: ['id', 'role', 'isBlocked', 'sessionVersion'] });
+  if (!sessionMatches(session, viewer) || viewer.isBlocked) return false;
   if (viewer.id === ad.sellerId || viewer.role === 'admin') return true;
   return ad.status === 'sold' && Boolean(await AdSale.findOne({
     where: { adId: ad.id, buyerId: viewer.id }, attributes: ['id'],

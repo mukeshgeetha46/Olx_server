@@ -19,3 +19,12 @@ export const profileBody = z.strictObject({
   name: name.optional(),
   phone,
 });
+
+const currentPassword = password.min(1, 'Enter your current password.');
+export const passwordChangeBody = z.strictObject({
+  currentPassword,
+  newPassword: password.min(10, 'Use at least 10 characters.')
+    .refine((value) => /\p{L}/u.test(value) && /\p{N}/u.test(value), 'Use at least one letter and one number.'),
+});
+export const notificationBody = z.strictObject({ chatNotifications: z.boolean() });
+export const removeAccountBody = z.strictObject({ currentPassword });
