@@ -8,12 +8,16 @@ import { sendMessageBody } from '../validators/chat.js';
 
 const room = (id) => `user:${id}`;
 
-export function attachChat(server) {
+export function attachChat(server, app) {
   const io = new Server(server, {
     cors: { origin: clientOrigin, credentials: true },
     allowRequest: (request, callback) => callback(null, request.headers.origin === clientOrigin),
     maxHttpBufferSize: 16 * 1024,
   });
+
+  if (app) app.locals.notifyNewListing = (recipientIds) => {
+    if (recipientIds.length) io.to(recipientIds.map(room)).emit('listing:published');
+  };
 
   io.use(async (socket, next) => {
     try {

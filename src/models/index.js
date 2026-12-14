@@ -37,6 +37,7 @@ export const Ad = db.define('Ad', {
   location: { type: DataTypes.STRING(150), allowNull: false },
   locationLatitude: DataTypes.DECIMAL(6, 3),
   locationLongitude: DataTypes.DECIMAL(6, 3),
+  firstPublishedAt: DataTypes.DATE,
   status: {
     type: DataTypes.ENUM('pending', 'active', 'sold', 'rejected'),
     allowNull: false,
@@ -52,6 +53,19 @@ export const AdImage = db.define('AdImage', {
   filename: { type: DataTypes.STRING(255), allowNull: false, unique: true },
   position: { type: DataTypes.TINYINT.UNSIGNED, allowNull: false },
 }, { tableName: 'ad_images' });
+
+export const UserFollow = db.define('UserFollow', {
+  id: id(),
+  followerId: foreignId(),
+  sellerId: foreignId(),
+}, { tableName: 'user_follows' });
+
+export const ListingNotification = db.define('ListingNotification', {
+  id: id(),
+  recipientId: foreignId(),
+  adId: foreignId(),
+  readAt: DataTypes.DATE,
+}, { tableName: 'listing_notifications' });
 
 export const AdSale = db.define('AdSale', {
   id: id(),
@@ -102,6 +116,9 @@ Ad.belongsTo(Category, { as: 'category', foreignKey: 'categoryId', onDelete: 'RE
 Ad.belongsTo(User, { as: 'seller', foreignKey: 'sellerId', onDelete: 'RESTRICT' });
 Ad.hasMany(AdImage, { as: 'images', foreignKey: 'adId', onDelete: 'CASCADE' });
 AdImage.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'CASCADE' });
+UserFollow.belongsTo(User, { as: 'follower', foreignKey: 'followerId', onDelete: 'CASCADE' });
+UserFollow.belongsTo(User, { as: 'seller', foreignKey: 'sellerId', onDelete: 'CASCADE' });
+ListingNotification.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'CASCADE' });
 AdSale.belongsTo(Ad, { as: 'ad', foreignKey: 'adId', onDelete: 'SET NULL' });
 AdSale.belongsTo(User, { as: 'buyer', foreignKey: 'buyerId', onDelete: 'CASCADE' });
 Favorite.belongsTo(User, { as: 'user', foreignKey: 'userId', onDelete: 'CASCADE' });

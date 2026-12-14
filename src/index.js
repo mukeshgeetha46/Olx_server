@@ -9,7 +9,7 @@ const server = createServer(app);
 try {
   await db.authenticate();
 
-  attachChat(server);
+  attachChat(server, app);
 
   server.once('error', (error) => {
     console.error(`QuickSell could not listen: ${error.message}`);

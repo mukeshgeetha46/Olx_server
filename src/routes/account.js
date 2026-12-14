@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import { changePassword, deleteAccount, login, logout, logoutAll, me, register, saveNotifications, updateProfile } from '../controllers/account.js';
+import { followUser, getPublicProfile, listFollowers, listFollowing, unfollowUser } from '../controllers/follows.js';
+import { listListingNotifications, markListingNotificationRead } from '../controllers/listingNotifications.js';
 import { requireUser } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { httpError } from '../utils/http.js';
@@ -41,5 +43,12 @@ account.patch('/users/me', requireUser, avatar, validateBody(profileBody), updat
 account.patch('/users/me/password', requireUser, settingsLimiter, validateBody(passwordChangeBody), changePassword);
 account.patch('/users/me/notifications', requireUser, validateBody(notificationBody), saveNotifications);
 account.delete('/users/me', requireUser, settingsLimiter, validateBody(removeAccountBody), deleteAccount);
+account.get('/users/me/followers', requireUser, listFollowers);
+account.get('/users/me/following', requireUser, listFollowing);
+account.get('/users/:id/public', getPublicProfile);
+account.put('/users/:id/follow', requireUser, followUser);
+account.delete('/users/:id/follow', requireUser, unfollowUser);
+account.get('/notifications/listings', requireUser, listListingNotifications);
+account.put('/notifications/listings/:id/read', requireUser, markListingNotificationRead);
 
 export default account;

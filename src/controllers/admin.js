@@ -6,6 +6,7 @@ import { httpError, respond } from '../utils/http.js';
 import { deleteAdRecord, discardAdImages } from '../utils/removeAd.js';
 import { entityId } from '../validators/ads.js';
 import { adStatuses, adminAdsQuery, adminUsersQuery } from '../validators/admin.js';
+import { recordNewListing } from './listingNotifications.js';
 
 const newest = [['createdAt', 'DESC'], ['id', 'DESC']];
 
@@ -53,12 +54,18 @@ export async function listAdminAds(request, response) {
 export async function moderateAd(request, response) {
   const id = entityId.parse(request.params.id);
   const { status, reason } = request.input;
-  await db.transaction(async (transaction) => {
+  const recipientIds = await db.transaction(async (transaction) => {
     const ad = await Ad.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!ad) throw httpError(404, 'Ad not found.');
     if (ad.status !== 'pending') throw httpError(409, 'Only pending ads can be moderated.');
-    await ad.update({ status, rejectionReason: reason ?? null }, { transaction });
+    const firstPublication = status === 'active' && !ad.firstPublishedAt;
+    await ad.update({
+      status, rejectionReason: reason ?? null,
+      ...(firstPublication ? { firstPublishedAt: new Date() } : {}),
+    }, { transaction });
+    return firstPublication ? recordNewListing(ad, transaction) : [];
   });
+  request.app.locals.notifyNewListing?.(recipientIds);
   return respond(response, { id, status }, status === 'active' ? 'Ad approved.' : 'Ad rejected.');
 }
 

@@ -53,7 +53,7 @@ export async function listConversations(request, response) {
 export async function listUnreadMessages(request, response) {
   const rows = await db.query(`
     SELECT message.id, message.conversation_id AS conversationId, sender.name AS senderName,
-           ad.title AS adTitle, LEFT(message.body, 160) AS preview, COUNT(*) OVER () AS unreadCount
+           ad.title AS adTitle, LEFT(message.body, 160) AS preview, message.created_at AS createdAt, COUNT(*) OVER () AS unreadCount
     FROM messages AS message
     INNER JOIN conversations AS Conversation ON Conversation.id = message.conversation_id
     INNER JOIN ads AS ad ON ad.id = Conversation.ad_id
