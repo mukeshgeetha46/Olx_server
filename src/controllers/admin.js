@@ -1,7 +1,7 @@
 import { Op, col, fn, where as sqlWhere } from 'sequelize';
 import { db } from '../config/database.js';
 import { Ad, Report, User } from '../models/index.js';
-import { adCardFields, categoryInclude } from '../utils/adData.js';
+import { adCardFields, adData, categoryInclude, imageInclude } from '../utils/adData.js';
 import { httpError, respond } from '../utils/http.js';
 import { deleteAdRecord, discardAdImages } from '../utils/removeAd.js';
 import { entityId } from '../validators/ads.js';
@@ -42,10 +42,12 @@ export async function listAdminAds(request, response) {
   const ads = await Ad.findAll({
     where: status === 'all' ? undefined : { status },
     attributes: [...adCardFields, 'rejectionReason'],
-    include: [categoryInclude, { association: 'seller', attributes: ['id', 'name'] }],
+    include: [categoryInclude, imageInclude, { association: 'seller', attributes: ['id', 'name'] }],
     order: newest,
   });
-  return respond(response, ads);
+  return respond(response, ads.map((ad) => ({
+    ...adData(ad), seller: ad.seller, rejectionReason: ad.rejectionReason,
+  })));
 }
 
 export async function moderateAd(request, response) {
