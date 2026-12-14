@@ -1,4 +1,4 @@
-import { Op, QueryTypes, col, where as sqlWhere } from 'sequelize';
+import { Op, QueryTypes, col, literal, where as sqlWhere } from 'sequelize';
 import { db } from '../config/database.js';
 import { Ad, Conversation, Message, User } from '../models/index.js';
 import { httpError, respond } from '../utils/http.js';
@@ -12,6 +12,10 @@ const conversationIncludes = [
     include: [{ association: 'seller', attributes: accountFields }] },
   { association: 'buyer', attributes: accountFields },
 ];
+const unreadPredicate = `message.sender_id <> $userId AND (
+  (Conversation.buyer_id = $userId AND message.id > COALESCE(Conversation.buyer_read_message_id, 0))
+  OR (ad.seller_id = $userId AND message.id > COALESCE(Conversation.seller_read_message_id, 0))
+)`;
 
 function overview(conversation, userId) {
   const { id, buyerId, ad, buyer, updatedAt } = conversation;
@@ -32,10 +36,18 @@ export async function listConversations(request, response) {
   const id = request.user.id;
   const conversations = await Conversation.findAll({
     where: { [Op.or]: [{ buyerId: id }, sqlWhere(col('ad.seller_id'), { [Op.eq]: id })] },
+    attributes: { include: [[literal(`(
+      SELECT COUNT(*) FROM messages AS message
+      WHERE message.conversation_id = Conversation.id AND ${unreadPredicate}
+    )`), 'unreadCount']] },
     include: conversationIncludes,
     order: [['updatedAt', 'DESC'], ['id', 'DESC']],
+    bind: { userId: id },
   });
-  return respond(response.set('Cache-Control', 'private, no-store'), conversations.map((conversation) => overview(conversation, id)));
+  return respond(response.set('Cache-Control', 'private, no-store'), conversations.map((conversation) => ({
+    ...overview(conversation, id),
+    unreadCount: Number(conversation.get('unreadCount')),
+  })));
 }
 
 export async function listUnreadMessages(request, response) {
@@ -43,14 +55,10 @@ export async function listUnreadMessages(request, response) {
     SELECT message.id, message.conversation_id AS conversationId, sender.name AS senderName,
            ad.title AS adTitle, LEFT(message.body, 160) AS preview, COUNT(*) OVER () AS unreadCount
     FROM messages AS message
-    INNER JOIN conversations AS conversation ON conversation.id = message.conversation_id
-    INNER JOIN ads AS ad ON ad.id = conversation.ad_id
+    INNER JOIN conversations AS Conversation ON Conversation.id = message.conversation_id
+    INNER JOIN ads AS ad ON ad.id = Conversation.ad_id
     INNER JOIN users AS sender ON sender.id = message.sender_id
-    WHERE message.sender_id <> $userId
-      AND (
-        (conversation.buyer_id = $userId AND message.id > COALESCE(conversation.buyer_read_message_id, 0))
-        OR (ad.seller_id = $userId AND message.id > COALESCE(conversation.seller_read_message_id, 0))
-      )
+    WHERE ${unreadPredicate}
     ORDER BY message.id DESC
     LIMIT 20
   `, { bind: { userId: request.user.id }, type: QueryTypes.SELECT });
