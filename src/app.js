@@ -2,9 +2,9 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { clientOrigin } from './config/auth.js';
-import { requireTrustedOrigin } from './middleware/auth.js';
+import { requireTrustedOrigin, requireUser } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import account from './routes/account.js';
+import account, { sessionEntry } from './routes/account.js';
 import admin from './routes/admin.js';
 import ads from './routes/ads.js';
 import chat from './routes/chat.js';
@@ -15,15 +15,20 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: clientOrigin, credentials: true }));
-app.use('/uploads/avatars', express.static(avatarsDir, {
+app.use('/uploads/avatars', requireUser, express.static(avatarsDir, {
   index: false,
-  maxAge: '1d',
+  cacheControl: false,
   setHeaders(response) {
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   },
 }));
-app.use('/api/admin', requireTrustedOrigin, admin);
-app.use('/api', requireTrustedOrigin, express.json(), account, ads, chat);
+const api = express.Router();
+api.use(requireTrustedOrigin);
+api.use('/auth', sessionEntry);
+api.use(requireUser);
+api.use('/admin', admin);
+api.use(express.json(), account, ads, chat);
+app.use('/api', api);
 
 app.get('/health', (_request, response) => {
   response.status(200).json({

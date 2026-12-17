@@ -1,6 +1,5 @@
 import { User, UserFollow } from '../models/index.js';
 import { httpError, respond } from '../utils/http.js';
-import { readSession, sessionMatches } from '../utils/session.js';
 import { entityId } from '../validators/ads.js';
 
 const publicFields = ['id', 'name', 'avatar', 'createdAt'];
@@ -17,13 +16,10 @@ export async function getPublicProfile(request, response) {
   const id = entityId.parse(request.params.id);
   const user = await User.findOne({ ...activeAccount, where: { ...activeAccount.where, id } });
   if (!user) throw httpError(404, 'Profile not found.');
-  const session = readSession(request.headers.cookie);
-  const viewer = session ? await User.findByPk(session.id, { attributes: ['id', 'isBlocked', 'sessionVersion'] }) : null;
   const [followers, following, relationship] = await Promise.all([
     UserFollow.count({ where: { sellerId: id }, include: [{ association: 'follower', where: { isBlocked: false } }] }),
     UserFollow.count({ where: { followerId: id }, include: [{ association: 'seller', where: { isBlocked: false } }] }),
-    sessionMatches(session, viewer) && !viewer.isBlocked
-      ? UserFollow.findOne({ where: { sellerId: id, followerId: viewer.id }, attributes: ['id'] }) : null,
+    UserFollow.findOne({ where: { sellerId: id, followerId: request.user.id }, attributes: ['id'] }),
   ]);
   return respond(response.set('Cache-Control', 'private, no-store'), {
     ...publicProfile(user), followers, following, isFollowing: Boolean(relationship),

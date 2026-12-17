@@ -20,6 +20,7 @@ export const User = db.define('User', {
   isBlocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   sessionVersion: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
   chatNotifications: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  listingCredits: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 1 },
 }, { tableName: 'users', defaultScope: { attributes: { exclude: ['passwordHash'] } } });
 
 export const Category = db.define('Category', {
@@ -59,6 +60,18 @@ export const UserFollow = db.define('UserFollow', {
   followerId: foreignId(),
   sellerId: foreignId(),
 }, { tableName: 'user_follows' });
+
+export const ListingPackagePayment = db.define('ListingPackagePayment', {
+  id: id(),
+  userId: foreignId(true),
+  packageCode: DataTypes.STRING(24),
+  credits: DataTypes.INTEGER.UNSIGNED,
+  amount: DataTypes.INTEGER.UNSIGNED,
+  reference: DataTypes.STRING(40),
+  providerId: DataTypes.STRING(80),
+  checkoutUrl: DataTypes.STRING(500),
+  status: { type: DataTypes.STRING(16), defaultValue: 'pending' },
+}, { tableName: 'listing_package_payments' });
 
 export const ListingNotification = db.define('ListingNotification', {
   id: id(),

@@ -30,12 +30,12 @@ export function readSession(cookieHeader = '') {
   if (!cookie) return null;
 
   try {
-    const { sub, version = 0 } = jwt.verify(cookie.slice(prefix.length), jwtSecret, {
+    const { sub, exp, version = 0 } = jwt.verify(cookie.slice(prefix.length), jwtSecret, {
       algorithms: ['HS256'],
       issuer: 'quicksell',
     });
     const id = Number(sub);
-    return Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(version) && version >= 0
+    return Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(exp) && Number.isSafeInteger(version) && version >= 0
       ? { id, version } : null;
   } catch {
     return null;

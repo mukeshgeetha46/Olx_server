@@ -10,6 +10,7 @@ export function requireTrustedOrigin(request, _response, next) {
 }
 
 export async function requireUser(request, response, next) {
+  response.set('Cache-Control', 'private, no-store');
   const session = readSession(request.headers.cookie);
   const user = session ? await User.findByPk(session.id) : null;
   if (!sessionMatches(session, user) || user.isBlocked) {

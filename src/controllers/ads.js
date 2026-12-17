@@ -5,7 +5,6 @@ import { adCardFields, adData, categoryInclude, imageInclude } from '../utils/ad
 import { httpError, respond } from '../utils/http.js';
 import { adImagesDir, discardImage, saveImage } from '../utils/images.js';
 import { deleteAdRecord, discardAdImages } from '../utils/removeAd.js';
-import { readSession, sessionMatches } from '../utils/session.js';
 import { adQuery, entityId } from '../validators/ads.js';
 import { locateSavedPlace, verifyLocation } from './locations.js';
 
@@ -67,12 +66,8 @@ export async function listMyAds(request, response) {
   });
 }
 
-async function canView(ad, cookieHeader) {
+async function canView(ad, viewer) {
   if (ad.status === 'active') return true;
-  const session = readSession(cookieHeader);
-  if (!session) return false;
-  const viewer = await User.findByPk(session.id, { attributes: ['id', 'role', 'isBlocked', 'sessionVersion'] });
-  if (!sessionMatches(session, viewer) || viewer.isBlocked) return false;
   if (viewer.id === ad.sellerId || viewer.role === 'admin') return true;
   return ad.status === 'sold' && Boolean(await AdSale.findOne({
     where: { adId: ad.id, buyerId: viewer.id }, attributes: ['id'],
@@ -81,7 +76,7 @@ async function canView(ad, cookieHeader) {
 
 export async function getAd(request, response) {
   const ad = await Ad.findByPk(entityId.parse(request.params.id), { include: [categoryInclude, imageInclude, sellerInclude] });
-  if (!ad || !(await canView(ad, request.headers.cookie))) throw httpError(404, 'Ad not found.');
+  if (!ad || !(await canView(ad, request.user))) throw httpError(404, 'Ad not found.');
   return respond(response.set('Cache-Control', 'private, no-store'), adData(ad, true));
 }
 
@@ -89,7 +84,7 @@ export async function getAdMapLocation(request, response) {
   const ad = await Ad.findByPk(entityId.parse(request.params.id), {
     attributes: ['id', 'status', 'sellerId', 'location', 'locationLatitude', 'locationLongitude'],
   });
-  if (!ad || !(await canView(ad, request.headers.cookie))) throw httpError(404, 'Ad not found.');
+  if (!ad || !(await canView(ad, request.user))) throw httpError(404, 'Ad not found.');
   const point = ad.locationLatitude != null && ad.locationLongitude != null
     ? { latitude: Number(ad.locationLatitude), longitude: Number(ad.locationLongitude) }
     : await locateSavedPlace(ad.location);
@@ -100,7 +95,7 @@ export async function getAdImage(request, response, next) {
   const image = await AdImage.findByPk(entityId.parse(request.params.id), {
     include: [{ association: 'ad', attributes: ['id', 'status', 'sellerId'] }],
   });
-  if (!image?.ad || !(await canView(image.ad, request.headers.cookie))) throw httpError(404, 'Image not found.');
+  if (!image?.ad || !(await canView(image.ad, request.user))) throw httpError(404, 'Image not found.');
 
   response.set({ 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-site' });
   response.sendFile(image.filename, { root: adImagesDir, cacheControl: false }, (error) => {
@@ -136,8 +131,12 @@ export async function createAd(request, response) {
   try {
     ad = await db.transaction(async (transaction) => {
       await requireCategory(fields.categoryId, transaction);
+      const seller = await User.findByPk(request.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!seller || seller.isBlocked) throw httpError(401, 'Please sign in again.');
+      if (!seller.listingCredits) throw httpError(402, 'Choose a listing package to post another ad.');
       const created = await Ad.create({ ...fields, ...point, sellerId: request.user.id }, { transaction });
       await appendImages(created.id, request.files ?? [], 0, saved, transaction);
+      await seller.decrement('listingCredits', { transaction });
       return created;
     });
   } catch (error) {
